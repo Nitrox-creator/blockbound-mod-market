@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Game engine uses plain three.js (src/game/*), not R3F: voxel chunk meshing is imperative and simpler without React reconciliation.
+- Mods are pure JSON data validated by zod (src/game/mods.ts); never execute user-supplied code from the store.
+- Mod store is public (anon insert/select on `mods`); installed mods and settings live in localStorage.
