@@ -24,3 +24,14 @@ cd <repository-name>
 npm i
 npm run dev
 ```
+
+## Déploiement sur GitHub Pages
+
+Le workflow `.github/workflows/deploy-pages.yml` construit et publie le site sur chaque push vers `main` (ou manuellement depuis l'onglet Actions). Les pages HTML des routes sont générées pendant le build et le préfixe `/blockbound-mod-market/` est appliqué aux ressources et à la navigation.
+
+Avant le premier déploiement :
+
+1. Dans **Settings → Pages**, sélectionnez **GitHub Actions** comme source.
+2. Dans **Settings → Secrets and variables → Actions**, ajoutez les secrets `VITE_SUPABASE_URL` et `VITE_SUPABASE_PUBLISHABLE_KEY` du projet Supabase. Ils sont nécessaires au store de mods.
+
+Sur téléphone ou tablette, démarrez avec **Jouer** puis utilisez le pavé ZQSD, faites glisser la moitié droite de l'écran pour regarder et utilisez les boutons d'action.

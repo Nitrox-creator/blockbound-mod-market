@@ -161,3 +161,4 @@
 .menu-bg { background-image: linear-gradient(to bottom, oklch(0.25 0.05 230 / 0.6), transparent 40%); }
 .block-card { background: var(--color-card); border: 3px solid var(--color-border); box-shadow: 0 4px 0 var(--color-shadow); }
 .font-pixel { font-family: var(--font-pixel); }
+.touch-key { min-height: 2.75rem; min-width: 2.75rem; border: 1px solid oklch(1 0 0 / 50%); border-radius: 0.25rem; background: oklch(0 0 0 / 65%); padding: 0.5rem; color: white; touch-action: none; }

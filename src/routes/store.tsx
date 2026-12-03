@@ -12,6 +12,7 @@ import { BUILTIN_MODS, parseModConfig, type Mod } from "@/game/mods";
 import { loadInstalled, saveInstalled } from "@/game/storage";
 
 export const Route = createFileRoute("/store")({
+  ssr: false,
   head: () => ({ meta: [
     { title: "Store de mods — Cubeterre" }, { name: "description", content: "Téléchargez et publiez des mods pour Cubeterre." },
     { property: "og:title", content: "Store de mods — Cubeterre" }, { property: "og:description", content: "Mods créés par la communauté." },

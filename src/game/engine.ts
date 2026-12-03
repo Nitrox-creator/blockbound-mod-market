@@ -8,6 +8,7 @@ export type Hud = {
   level: number; xp: number; xpNext: number; slot: number; fps: number;
   timeLabel: string; dead: boolean; locked: boolean; message: string; quest: string; souls: number;
 };
+export type TouchKey = "KeyW" | "KeyA" | "KeyS" | "KeyD" | "Space" | "ShiftLeft";
 export const HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.WOOD, B.PLANKS, B.BRICK, B.GLASS, B.BONFIRE];
 
 type Mob = { def: EnemyDef; pos: THREE.Vector3; vy: number; hp: number; mesh: THREE.Group; cd: number; hit: number };
@@ -26,6 +27,7 @@ export class Game {
   bonusHp = 0; bonusDmg = 0; time: number; dead = false; spawn = new THREE.Vector3(); message = ""; msgT = 0;
   raf = 0; last = performance.now(); fpsAcc = 0; fpsN = 0; fps = 0; hudT = 0; audio: AudioContext | null = null; beatT = 0;
   attackCd = 0;
+  touchControls = false; touchActive = false;
 
   constructor(private el: HTMLElement, public cfg: ModConfig, public settings: Settings, private onHud: (h: Hud) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -84,11 +86,21 @@ export class Game {
   };
   onMouse = (e: MouseEvent) => {
     if (document.pointerLockElement !== this.renderer.domElement) return;
-    const s = 0.0022 * this.settings.sensitivity;
-    this.yaw -= e.movementX * s;
-    this.pitch -= e.movementY * s * (this.settings.invertY ? -1 : 1);
-    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
+    this.look(e.movementX, e.movementY);
   };
+  look(deltaX: number, deltaY: number) {
+    const s = 0.0022 * this.settings.sensitivity;
+    this.yaw -= deltaX * s;
+    this.pitch -= deltaY * s * (this.settings.invertY ? -1 : 1);
+    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
+  }
+  setTouchKey(code: TouchKey, pressed: boolean) {
+    if (pressed) this.keys.add(code);
+    else this.keys.delete(code);
+  }
+  selectSlot(slot: number) {
+    if (Number.isInteger(slot) && slot >= 0 && slot < HOTBAR.length) this.slot = slot;
+  }
   onDown = (e: MouseEvent) => {
     if (this.dead) return;
     if (document.pointerLockElement !== this.renderer.domElement) { this.lock(); return; }
@@ -100,6 +112,15 @@ export class Game {
     this.camera.aspect = this.el.clientWidth / this.el.clientHeight; this.camera.updateProjectionMatrix();
   };
   noCtx = (e: Event) => e.preventDefault();
+  startTouch() {
+    this.touchControls = true;
+    this.touchActive = true;
+    if (!this.audio) this.audio = new AudioContext();
+  }
+  pauseTouch() {
+    this.touchActive = false;
+    this.keys.clear();
+  }
   lock() { this.renderer.domElement.requestPointerLock?.(); if (!this.audio) this.audio = new AudioContext(); }
   bind() {
     window.addEventListener("keydown", this.onKey); window.addEventListener("keyup", this.onKey);
@@ -210,14 +231,15 @@ export class Game {
   damage(n: number) {
     if (this.dead) return;
     this.hp -= n; this.tone(80, 0.2, "square", 0.3);
-    if (this.hp <= 0) { this.hp = 0; this.dead = true; if (document.pointerLockElement) document.exitPointerLock(); this.tone(50, 1.2, "sawtooth", 0.3); }
+    if (this.hp <= 0) { this.hp = 0; this.dead = true; this.touchActive = false; this.keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.tone(50, 1.2, "sawtooth", 0.3); }
   }
   respawn() {
     this.dead = false; this.hp = this.maxHp; this.stamina = this.cfg.staminaMax; this.pos.copy(this.spawn); this.vel.set(0, 0, 0);
     if (this.cfg.bonfires) this.souls = 0;
     if (this.cfg.rpg) this.xp = Math.floor(this.xp / 2);
     for (const m of this.mobs) this.scene.remove(m.mesh); this.mobs = [];
-    this.lock();
+    if (this.touchControls) this.touchActive = true;
+    else this.lock();
   }
 
   // ---------- mobs
@@ -359,7 +381,7 @@ export class Game {
         health: this.hp, maxHealth: this.maxHp, stamina: this.stamina, staminaMax: this.cfg.staminaMax,
         level: this.level, xp: this.xp, xpNext: this.xpNext(), slot: this.slot, fps: this.fps,
         timeLabel: `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`, dead: this.dead,
-        locked: document.pointerLockElement === this.renderer.domElement, message: this.message,
+        locked: this.touchActive || document.pointerLockElement === this.renderer.domElement, message: this.message,
         quest: this.cfg.rpg ? `Quête : vaincre ${this.questGoal} ennemis (${this.kills}/${this.questGoal})` : "", souls: this.souls,
       });
       this.el.dataset["sceneReady"] = "1";

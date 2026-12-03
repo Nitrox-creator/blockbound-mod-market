@@ -74,6 +74,7 @@ function Menu() {
             <p>Clic gauche — miner / attaquer</p><p>Clic droit — poser un bloc</p>
             <p>1-9 ou molette — choisir un bloc</p><p>E — se reposer au feu de camp</p>
             <p>Échap — pause</p>
+            <p className="sm:col-span-2">Tactile — pavé directionnel, glisser pour regarder, boutons d'action</p>
           </div>
         </section>
       </div>
