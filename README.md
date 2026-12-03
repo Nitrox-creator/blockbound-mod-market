@@ -1,14 +1,18 @@
-# Welcome to your Lovable project
+# Blockbound Mod Market
+
+Créer minecraft en FPV dans le navigateur avec des mods des options bien et tout. Fait que tout le monde peut publier des mods dans un store. Ajouté quelque mode de base comme un rpg style Elder Scroll et de mods dark soûls, horreur…
 
 This project was built with [Lovable](https://lovable.dev).
 
+**Live app**: https://blockbound-mod-market.lovable.app
+
 ## Build with Lovable
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/c2f80cc5-7d85-466f-b83d-9055eea060e9).
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
 
@@ -20,10 +24,3 @@ cd <repository-name>
 npm i
 npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
