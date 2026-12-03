@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { B, World } from "./world";
+import { BLOCK_CATALOG, EXTRA_BLOCKS, B, World } from "./world";
 
 describe("World", () => {
+  it("provides a hundred extra selectable blocks with unique atlas tiles", () => {
+    expect(EXTRA_BLOCKS).toHaveLength(100);
+    expect(BLOCK_CATALOG).toHaveLength(113);
+    expect(new Set(EXTRA_BLOCKS.map(({ id }) => id)).size).toBe(100);
+    expect(EXTRA_BLOCKS.every(({ id }) => id < 128)).toBe(true);
+  });
+
   it("supports larger configured dimensions and keeps out-of-bounds blocks empty", () => {
     const world = new World(1234, 192, false);
 

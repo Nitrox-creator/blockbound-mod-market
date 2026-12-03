@@ -2,8 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { OptionsPanel } from "@/components/game/OptionsPanel";
-import { CRAFTING_RECIPES, Game, HOTBAR, type Hud, type TouchKey } from "@/game/engine";
-import { BLOCK_NAMES } from "@/game/world";
+import { CRAFTING_RECIPES, Game, HOTBAR_SIZE, type Hud, type TouchKey } from "@/game/engine";
+import { BLOCK_CATALOG, BLOCK_CATEGORIES, BLOCK_NAMES } from "@/game/world";
 import { BUILTIN_MODS, VANILLA } from "@/game/mods";
 import { loadActiveId, loadInstalled, loadSettings, saveSettings, type Settings } from "@/game/storage";
 
@@ -24,6 +24,8 @@ function Play() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [modName, setModName] = useState("");
   const [touchDevice, setTouchDevice] = useState(false);
+  const [inventorySearch, setInventorySearch] = useState("");
+  const [inventoryCategory, setInventoryCategory] = useState("Tous");
   const lookPointer = useRef<{ id: number; x: number; y: number } | null>(null);
   useEffect(() => {
     const media = window.matchMedia?.("(pointer: coarse)");
@@ -88,14 +90,17 @@ function Play() {
             {hud.staminaMax > 0 && game.current?.cfg.stamina && bar(hud.stamina, hud.staminaMax, "bg-green-500")}
             {game.current?.cfg.rpg && <div className="flex items-center gap-2">{bar(hud.xp, hud.xpNext, "bg-sky-400")}<span>Niv. {hud.level}</span></div>}
           </div>
-          <div className={`absolute bottom-3 left-1/2 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 gap-1 overflow-x-auto ${touchDevice ? "pointer-events-auto" : ""}`}>
-            {HOTBAR.map((b, i) => (
-              <button key={b} type="button" aria-label={`${i < 9 ? i + 1 : i === 9 ? 0 : "molette"} : ${BLOCK_NAMES[b]}`} onClick={() => game.current?.selectSlot(i)}
-                className={`h-12 w-12 shrink-0 border-2 bg-black/50 flex flex-col items-center justify-center text-[9px] text-center sm:w-14 ${touchDevice ? "pointer-events-auto" : ""} ${hud.slot === i ? "border-white" : "border-white/30"}`}>
-                <span>{i < 9 ? i + 1 : i === 9 ? 0 : "↻"}</span><span>{BLOCK_NAMES[b]}</span>
-                <span>{hud.gameMode === "survival" ? hud.inventory[b] ?? 0 : "∞"}</span>
+          <div className="pointer-events-auto absolute bottom-3 left-1/2 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 gap-1 overflow-x-auto">
+            {Array.from({ length: HOTBAR_SIZE }, (_, i) => {
+              const block = hud.hotbar[i] ?? null;
+              return (
+              <button key={i} type="button" aria-label={`${i + 1} : ${block === null ? "vide" : BLOCK_NAMES[block]}`} onClick={() => game.current?.selectSlot(i)}
+                className={`h-12 w-12 shrink-0 border-2 bg-black/60 flex flex-col items-center justify-center text-[9px] text-center sm:w-14 ${hud.slot === i ? "border-white" : "border-white/30"}`}>
+                <span>{i + 1}</span><span className="max-w-full truncate">{block === null ? "—" : BLOCK_NAMES[block]}</span>
+                <span>{block === null ? "" : hud.gameMode === "survival" ? hud.inventory[block] ?? 0 : "∞"}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -121,6 +126,7 @@ function Play() {
           <div className="pointer-events-auto absolute bottom-28 right-4 flex flex-col gap-2">
             <button type="button" className="touch-key" onClick={() => game.current?.attack()}>Miner / attaquer</button>
             <button type="button" className="touch-key" onClick={() => game.current?.place()}>Poser</button>
+            <button type="button" className="touch-key" onClick={() => game.current?.toggleInventory()}>Inventaire</button>
             {(game.current?.hasCraftingTableNearby() || hud.gameMode !== "classic") && <button type="button" className="touch-key" onClick={() => game.current?.toggleCrafting()}>Craft</button>}
             {(game.current?.cfg.bonfires || hud.gameMode === "survival") && <button type="button" className="touch-key" onClick={() => game.current?.restAtBonfire()}>Feu de camp</button>}
             <button type="button" className="touch-key" {...holdKey("Space")}>Sauter</button>
@@ -152,7 +158,60 @@ function Play() {
           </section>
         </div>
       )}
-      {hud && !hud.locked && !hud.craftingOpen && (
+      {hud?.inventoryOpen && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/75 p-3 sm:p-6">
+          <section className="flex max-h-[92vh] w-full max-w-5xl flex-col gap-4 rounded-md bg-card p-4 text-card-foreground shadow-xl sm:p-6">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-pixel text-2xl">Inventaire</h2>
+                <p className="text-sm text-muted-foreground">
+                  Choisissez un bloc pour le placer dans l’emplacement {hud.slot + 1} de la barre rapide.
+                  {hud.gameMode === "survival" ? " En survie, seuls les blocs récoltés sont disponibles." : " Catalogue complet disponible."}
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => game.current?.resumeFromInventory()}>Fermer (E)</Button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-[minmax(12rem,1fr)_auto]">
+              <input aria-label="Rechercher un bloc" className="rounded border bg-background px-3 py-2 text-sm" placeholder="Rechercher un bloc…" value={inventorySearch}
+                onChange={(event) => setInventorySearch(event.target.value)} />
+              <select aria-label="Catégorie de blocs" className="rounded border bg-background px-3 py-2 text-sm" value={inventoryCategory}
+                onChange={(event) => setInventoryCategory(event.target.value)}>
+                {BLOCK_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2 rounded border border-border p-3 sm:grid-cols-9">
+              {Array.from({ length: HOTBAR_SIZE }, (_, index) => {
+                const block = hud.hotbar[index] ?? null;
+                return (
+                  <button key={index} type="button" onClick={() => game.current?.selectSlot(index)}
+                    className={`min-h-14 rounded border p-1 text-center text-xs ${hud.slot === index ? "border-primary bg-primary/10" : "border-border"}`}>
+                    <span className="block text-muted-foreground">{index + 1}</span>
+                    <span>{block === null ? "Vide" : BLOCK_NAMES[block]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid min-h-0 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-4 lg:grid-cols-6">
+              {BLOCK_CATALOG.filter((block) =>
+                (inventoryCategory === "Tous" || block.category === inventoryCategory) &&
+                block.name.toLocaleLowerCase("fr").includes(inventorySearch.toLocaleLowerCase("fr")),
+              ).map((block) => {
+                const count = hud.inventory[block.id] ?? 0;
+                const unavailable = hud.gameMode === "survival" && count === 0;
+                return (
+                  <button key={block.id} type="button" disabled={unavailable} title={block.name}
+                    onClick={() => game.current?.selectInventoryBlock(block.id)}
+                    className="flex min-h-14 items-center justify-between gap-2 rounded border border-border bg-background px-2 py-2 text-left text-xs hover:border-primary disabled:cursor-not-allowed disabled:opacity-40">
+                    <span className="flex min-w-0 items-center gap-2 truncate"><span aria-hidden="true" className="size-5 shrink-0 border border-black/30" style={{ backgroundColor: block.color }} /><span className="truncate">{block.name}</span></span>
+                    <span className="shrink-0 text-muted-foreground">{hud.gameMode === "survival" ? count : "∞"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+      {hud && !hud.locked && !hud.craftingOpen && !hud.inventoryOpen && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-md rounded-md bg-card p-6 text-card-foreground space-y-5">
             {hud.dead ? (

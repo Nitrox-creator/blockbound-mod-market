@@ -2,12 +2,52 @@
 import * as THREE from "three";
 
 export const B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, SAND: 6, PLANKS: 7, BRICK: 8, GLASS: 9, BONFIRE: 10, COBBLE: 11, CRAFTING_TABLE: 12, SNOW: 13 } as const;
-export const BLOCK_NAMES: Record<number, string> = {
-  1: "Herbe", 2: "Terre", 3: "Pierre", 4: "Bois", 5: "Feuilles", 6: "Sable", 7: "Planches", 8: "Briques", 9: "Verre", 10: "Feu de camp", 11: "Pavé", 12: "Table de craft", 13: "Neige",
-};
+const EXTRA_BLOCK_GROUPS = [
+  { category: "Bois", color: "#96653f", names: ["Tronc de chêne", "Planches de chêne", "Tronc de bouleau", "Planches de bouleau", "Tronc de sapin", "Planches de sapin", "Tronc de jungle", "Planches de jungle", "Tronc d'acacia", "Planches d'acacia"] },
+  { category: "Pierre", color: "#858585", names: ["Granite", "Granite poli", "Diorite", "Diorite polie", "Andésite", "Andésite polie", "Ardoise", "Pavé d'ardoise", "Pierre taillée", "Pierre moussue"] },
+  { category: "Minerais", color: "#969696", names: ["Minerai de charbon", "Minerai de fer", "Minerai d'or", "Minerai de cuivre", "Minerai de lapis", "Minerai de redstone", "Minerai d'émeraude", "Minerai de diamant", "Minerai d'obsidienne", "Bloc de charbon"] },
+  { category: "Couleurs", color: "#d94b4b", names: ["Laine rouge", "Laine orange", "Laine jaune", "Laine verte", "Laine cyan", "Laine bleue", "Laine violette", "Laine rose", "Laine blanche", "Laine noire"] },
+  { category: "Verre", color: "#94cce3", names: ["Verre rouge", "Verre orange", "Verre jaune", "Verre vert", "Verre cyan", "Verre bleu", "Verre violet", "Verre rose", "Verre fumé", "Verre lumineux"] },
+  { category: "Nature", color: "#579445", names: ["Terre enracinée", "Terre stérile", "Bloc d'herbe haute", "Bloc de mousse", "Bloc d'argile", "Bloc de neige", "Glace", "Glace compacte", "Bloc de boue", "Bloc de champignons"] },
+  { category: "Décoration", color: "#bd9b72", names: ["Briques de pierre", "Briques du Nether", "Brique rouge", "Bloc de quartz", "Quartz taillé", "Bloc de cuivre", "Cuivre taillé", "Bloc de terre cuite", "Bloc de marbre", "Bloc de basalte"] },
+  { category: "Sombre", color: "#542c5e", names: ["Bloc d'obsidienne", "Obsidienne pleureuse", "Pierre du Nether", "Pierre noire", "Pierre noire polie", "Bloc de magma", "Bloc de netherrack", "Bloc de prismarine", "Prismarine sombre", "Bloc de sculk"] },
+  { category: "Métaux", color: "#c5a94d", names: ["Bloc de fer", "Bloc d'or", "Bloc de cuivre", "Bloc de diamant", "Bloc d'émeraude", "Bloc de lapis-lazuli", "Bloc de redstone", "Bloc de quartz", "Bloc d'améthyste", "Bloc de cuivre oxydé"] },
+  { category: "Construction", color: "#7894ae", names: ["Escaliers de pierre", "Dalles de pierre", "Mur de pierre", "Briques de grès", "Grès rouge", "Bloc de terre cuite rouge", "Bloc de terre cuite bleue", "Bloc de terre cuite verte", "Bloc de prismarine claire", "Bloc lumineux"] },
+] as const;
+
+export const EXTRA_BLOCKS = EXTRA_BLOCK_GROUPS.flatMap((group, groupIndex) =>
+  group.names.map((name, index) => ({
+    id: 14 + groupIndex * 10 + index,
+    name,
+    category: group.category,
+    color: group.color,
+  })),
+);
+const BASE_BLOCKS = [
+  { id: 1, name: "Herbe", category: "Nature", color: "#60a03a" },
+  { id: 2, name: "Terre", category: "Nature", color: "#866043" },
+  { id: 3, name: "Pierre", category: "Pierre", color: "#808080" },
+  { id: 4, name: "Bois", category: "Bois", color: "#6e5232" },
+  { id: 5, name: "Feuilles", category: "Nature", color: "#3a7828" },
+  { id: 6, name: "Sable", category: "Nature", color: "#ded096" },
+  { id: 7, name: "Planches", category: "Bois", color: "#aa804e" },
+  { id: 8, name: "Briques", category: "Pierre", color: "#aa804e" },
+  { id: 9, name: "Verre", category: "Verre", color: "#a9c8dc" },
+  { id: 10, name: "Feu de camp", category: "Décoration", color: "#f07820" },
+  { id: 11, name: "Pavé", category: "Pierre", color: "#707070" },
+  { id: 12, name: "Table de craft", category: "Utilitaire", color: "#966535" },
+  { id: 13, name: "Neige", category: "Nature", color: "#ebf2f8" },
+] as const;
+export const BLOCK_CATALOG = [...BASE_BLOCKS, ...EXTRA_BLOCKS];
+export const BLOCK_NAMES: Record<number, string> = Object.fromEntries(BLOCK_CATALOG.map(({ id, name }) => [id, name]));
+export const BLOCK_CATEGORIES = ["Tous", ...new Set(BLOCK_CATALOG.map(({ category }) => category))];
 // tile indices in the atlas: [top, side, bottom]
-export const FACES: Record<number, [number, number, number]> = {
+const BASE_FACES: Record<number, [number, number, number]> = {
   1: [0, 1, 2], 2: [2, 2, 2], 3: [3, 3, 3], 4: [5, 4, 5], 5: [6, 6, 6], 6: [7, 7, 7], 7: [8, 8, 8], 8: [9, 9, 9], 9: [10, 10, 10], 10: [11, 12, 12], 11: [13, 13, 13], 12: [14, 8, 2], 13: [15, 15, 15],
+};
+export const FACES: Record<number, [number, number, number]> = {
+  ...BASE_FACES,
+  ...Object.fromEntries(EXTRA_BLOCKS.map(({ id }) => [id, [id, id, id]])),
 };
 export const isTransparent = (b: number) => b === B.AIR || b === B.LEAVES || b === B.GLASS;
 export const isSolid = (b: number) => b !== B.AIR;
@@ -96,7 +136,7 @@ const DIRS: { n: [number, number, number]; c: [number, number, number][]; shade:
   { n: [0, 0, -1], c: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], shade: 0.65, face: 1 },
 ];
 
-export const TILES = 16;
+export const TILES = 128;
 export function buildChunk(w: World, cx: number, cz: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], col: number[] = [], nor: number[] = [], ind: number[] = [];
   for (let y = 0; y < SY; y++) for (let lz = 0; lz < CH; lz++) for (let lx = 0; lx < CH; lx++) {
@@ -162,6 +202,16 @@ export function makeAtlas(): THREE.CanvasTexture {
   paint(13, () => n([110, 110, 110], 0.6));
   paint(14, (x, y) => (y < 4 ? n([153, 103, 53], 0.18) : x % 4 === 0 ? n([91, 56, 31], 0.2) : n([132, 84, 43], 0.18)));
   paint(15, () => n([235, 242, 248], 0.12));
+  for (const block of EXTRA_BLOCKS) {
+    const color = Number.parseInt(block.color.slice(1), 16);
+    const base: [number, number, number] = [(color >> 16) & 255, (color >> 8) & 255, color & 255];
+    paint(block.id, (x, y) => {
+      const variation = ((x * 17 + y * 31 + block.id * 13) % 7 - 3) * 0.06;
+      const seam = (block.category === "Bois" && x % 5 === 0) || (block.category === "Pierre" && (x + y * 3) % 11 === 0);
+      const factor = seam ? 0.55 : 1 + variation;
+      return [base[0] * factor, base[1] * factor, base[2] * factor];
+    });
+  }
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = false;

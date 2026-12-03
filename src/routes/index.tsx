@@ -72,7 +72,7 @@ function Menu() {
           <div className="grid gap-1 sm:grid-cols-2">
             <p>ZQSD / WASD — se déplacer</p><p>Espace — sauter · Maj — sprinter (descendre en créatif)</p>
             <p>Clic gauche — miner / attaquer</p><p>Clic droit — poser un bloc</p>
-            <p>1-9, 0 ou molette — choisir un bloc</p><p>E — table de craft ou feu de camp</p>
+            <p>1-9 ou molette — choisir un bloc</p><p>E — ouvrir l'inventaire complet</p>
             <p>C — ouvrir l'atelier · créatif : Espace pour voler</p>
             <p>Survie : récoltez et dépensez vos blocs pour construire</p>
             <p>Échap — pause</p>

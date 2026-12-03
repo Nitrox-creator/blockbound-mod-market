@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { World, buildChunk, makeAtlas, B, SY, CH, BLOCK_NAMES, isSolid } from "./world";
+import { World, buildChunk, makeAtlas, B, SY, CH, BLOCK_CATALOG, BLOCK_NAMES, isSolid } from "./world";
 import type { EnemyDef, ModConfig } from "./mods";
 import type { GameMode, Settings } from "./storage";
 
@@ -8,9 +8,11 @@ export type Hud = {
   level: number; xp: number; xpNext: number; slot: number; fps: number;
   timeLabel: string; dead: boolean; locked: boolean; message: string; quest: string; souls: number;
   inventory: Record<number, number>; gameMode: GameMode; biome: string; worldSize: number; craftingOpen: boolean;
+  inventoryOpen: boolean; hotbar: (number | null)[];
 };
 export type TouchKey = "KeyW" | "KeyA" | "KeyS" | "KeyD" | "Space" | "ShiftLeft";
-export const HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.WOOD, B.PLANKS, B.BRICK, B.GLASS, B.BONFIRE, B.CRAFTING_TABLE, B.LEAVES, B.SAND, B.SNOW];
+export const HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.WOOD, B.PLANKS, B.BRICK, B.GLASS, B.CRAFTING_TABLE];
+export const HOTBAR_SIZE = 9;
 
 export const CRAFTING_RECIPES = [
   { id: "planks", name: "Planches ×4", ingredients: [{ block: B.WOOD, count: 1 }], result: B.PLANKS, amount: 4, table: false },
@@ -37,11 +39,14 @@ export class Game {
   raf = 0; last = performance.now(); fpsAcc = 0; fpsN = 0; fps = 0; hudT = 0; audio: AudioContext | null = null; beatT = 0;
   attackCd = 0;
   inventory: Record<number, number> = {};
+  hotbar: (number | null)[];
   craftingOpen = false;
+  inventoryOpen = false;
   private chunkX = -1; private chunkZ = -1;
   touchControls = false; touchActive = false;
 
   constructor(private el: HTMLElement, public cfg: ModConfig, public settings: Settings, private onHud: (h: Hud) => void) {
+    this.hotbar = settings.gameMode === "survival" ? Array(HOTBAR_SIZE).fill(null) : [...HOTBAR];
     this.renderer = new THREE.WebGLRenderer({ antialias: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(el.clientWidth, el.clientHeight);
@@ -113,11 +118,13 @@ export class Game {
     if (e.type === "keydown") {
       this.keys.add(e.code);
       const n = parseInt(e.key, 10);
-      if (n >= 1 && n <= 9) this.slot = n - 1;
-      else if (e.key === "0") this.slot = 9;
-      if (e.code === "KeyE" && !e.repeat) this.interact();
+      if (n >= 1 && n <= HOTBAR_SIZE) this.slot = n - 1;
+      if (e.code === "KeyE" && !e.repeat) this.toggleInventory();
       if (e.code === "KeyC" && !e.repeat) this.toggleCrafting();
-      if (e.code === "Escape" && this.craftingOpen) this.craftingOpen = false;
+      if (e.code === "Escape") {
+        if (this.inventoryOpen) this.resumeFromInventory();
+        else if (this.craftingOpen) this.resumeFromCrafting();
+      }
     } else this.keys.delete(e.code);
   };
   onMouse = (e: MouseEvent) => {
@@ -135,14 +142,14 @@ export class Game {
     else this.keys.delete(code);
   }
   selectSlot(slot: number) {
-    if (Number.isInteger(slot) && slot >= 0 && slot < HOTBAR.length) this.slot = slot;
+    if (Number.isInteger(slot) && slot >= 0 && slot < HOTBAR_SIZE) this.slot = slot;
   }
   onDown = (e: MouseEvent) => {
     if (this.dead) return;
     if (document.pointerLockElement !== this.renderer.domElement) { this.lock(); return; }
     if (e.button === 0) this.attack(); else if (e.button === 2) this.place();
   };
-  onWheel = (e: WheelEvent) => { this.slot = (this.slot + (e.deltaY > 0 ? 1 : -1) + HOTBAR.length) % HOTBAR.length; };
+  onWheel = (e: WheelEvent) => { this.slot = (this.slot + (e.deltaY > 0 ? 1 : -1) + HOTBAR_SIZE) % HOTBAR_SIZE; };
   onResize = () => {
     this.renderer.setSize(this.el.clientWidth, this.el.clientHeight);
     this.camera.aspect = this.el.clientWidth / this.el.clientHeight; this.camera.updateProjectionMatrix();
@@ -176,6 +183,10 @@ export class Game {
     this.renderer.dispose(); this.renderer.domElement.remove(); this.audio?.close();
   }
   applySettings(s: Settings) {
+    if (s.gameMode !== this.settings.gameMode) {
+      if (s.gameMode === "survival") this.hotbar = Array(HOTBAR_SIZE).fill(null);
+      else if (this.hotbar.every((block) => block === null)) this.hotbar = [...HOTBAR];
+    }
     if (s.gameMode === "creative" && this.settings.gameMode !== "creative") this.hp = this.maxHp;
     this.settings = s; this.camera.fov = s.fov; this.camera.updateProjectionMatrix();
     (this.scene.fog as THREE.Fog).far = this.cfg.fogDistance * s.renderDistance;
@@ -194,6 +205,31 @@ export class Game {
 
   // ---------- actions
   dir() { return new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation); }
+  toggleInventory() {
+    if (this.inventoryOpen) { this.resumeFromInventory(); return; }
+    this.craftingOpen = false;
+    this.inventoryOpen = true;
+    this.keys.clear();
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+  }
+  resumeFromInventory() {
+    this.inventoryOpen = false;
+    if (this.touchControls) this.touchActive = true;
+    else this.lock();
+  }
+  selectInventoryBlock(block: number) {
+    if (!BLOCK_CATALOG.some((entry) => entry.id === block)) return;
+    if (this.settings.gameMode === "survival" && (this.inventory[block] ?? 0) <= 0) return;
+    this.hotbar[this.slot] = block;
+  }
+  addItem(block: number, amount = 1) {
+    if (!BLOCK_CATALOG.some((entry) => entry.id === block)) return;
+    this.inventory[block] = (this.inventory[block] ?? 0) + amount;
+    if (!this.hotbar.includes(block)) {
+      const emptySlot = this.hotbar.indexOf(null);
+      if (emptySlot >= 0) this.hotbar[emptySlot] = block;
+    }
+  }
   hasCraftingTableNearby() {
     const px = Math.floor(this.pos.x), py = Math.floor(this.pos.y), pz = Math.floor(this.pos.z);
     for (let x = -4; x <= 4; x++) for (let y = -3; y <= 3; y++) for (let z = -4; z <= 4; z++)
@@ -202,6 +238,7 @@ export class Game {
   }
   toggleCrafting() {
     if (this.craftingOpen) { this.craftingOpen = false; return; }
+    this.inventoryOpen = false;
     if (this.settings.gameMode === "classic" && !this.hasCraftingTableNearby()) {
       this.say("Placez une table de craft et approchez-vous");
       return;
@@ -230,7 +267,7 @@ export class Game {
     }
     if (this.settings.gameMode === "survival")
       for (const { block, count } of recipe.ingredients) this.inventory[block] = (this.inventory[block] ?? 0) - count;
-    this.inventory[recipe.result] = (this.inventory[recipe.result] ?? 0) + recipe.amount;
+    this.addItem(recipe.result, recipe.amount);
     this.say(`${recipe.amount} × ${BLOCK_NAMES[recipe.result]} fabriqué(s)`);
   }
   raycast(): { hit: [number, number, number]; prev: [number, number, number]; dist: number } | null {
@@ -277,13 +314,14 @@ export class Game {
     }
     if (r) {
       const [x, y, z] = r.hit; if (y <= 0) return;
-      if (this.settings.gameMode === "survival") this.inventory[this.world.get(x, y, z)] = (this.inventory[this.world.get(x, y, z)] ?? 0) + 1;
+      if (this.settings.gameMode === "survival") this.addItem(this.world.get(x, y, z));
       this.attackCd = 0.15; this.setBlock(x, y, z, B.AIR); this.tone(120, 0.08, "triangle", 0.15);
     }
   }
   place() {
     const r = this.raycast(); if (!r) return;
-    const [x, y, z] = r.prev; const b = HOTBAR[this.slot] ?? B.DIRT;
+    const [x, y, z] = r.prev; const b = this.hotbar[this.slot];
+    if (b === null || b === undefined) { this.say("Slot rapide vide : ouvrez l'inventaire avec E"); return; }
     if (b === B.BONFIRE && !this.cfg.bonfires && this.settings.gameMode === "classic") { this.say("Les feux de camp nécessitent le mod Âmes Cendrées"); return; }
     if (this.settings.gameMode === "survival" && (this.inventory[b] ?? 0) < 1) { this.say(`Aucun bloc : ${BLOCK_NAMES[b]}`); return; }
     if (x + 1 > this.pos.x - HALF_W && x < this.pos.x + HALF_W && z + 1 > this.pos.z - HALF_W && z < this.pos.z + HALF_W && y + 1 > this.pos.y && y < this.pos.y + HEIGHT) return;
@@ -350,11 +388,12 @@ export class Game {
     return { def, pos: p, vy: 0, hp: def.health, mesh: g, cd: 0, hit: 0 };
   }
   updateMobs(dt: number) {
-    if (this.settings.gameMode === "creative" || this.craftingOpen) {
+    if (this.settings.gameMode === "creative") {
       for (const m of this.mobs) this.scene.remove(m.mesh);
       this.mobs = [];
       return;
     }
+    if (this.craftingOpen || this.inventoryOpen) return;
     const night = this.isNight();
     for (const def of this.cfg.enemies) {
       const want = def.nightOnly && !night ? 0 : def.count;
@@ -408,7 +447,7 @@ export class Game {
     return false;
   }
   move(dt: number) {
-    if (this.craftingOpen) { this.vel.set(0, 0, 0); return; }
+    if (this.craftingOpen || this.inventoryOpen) { this.vel.set(0, 0, 0); return; }
     const f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const r = new THREE.Vector3(-f.z, 0, f.x);
     const w = new THREE.Vector3();
@@ -482,7 +521,7 @@ export class Game {
         locked: this.touchActive || document.pointerLockElement === this.renderer.domElement, message: this.message,
         quest: this.cfg.rpg ? `Quête : vaincre ${this.questGoal} ennemis (${this.kills}/${this.questGoal})` : "", souls: this.souls,
         inventory: { ...this.inventory }, gameMode: this.settings.gameMode, biome: this.world.biomeAt(Math.floor(this.pos.x), Math.floor(this.pos.z)),
-        worldSize: this.world.size, craftingOpen: this.craftingOpen,
+        worldSize: this.world.size, craftingOpen: this.craftingOpen, inventoryOpen: this.inventoryOpen, hotbar: [...this.hotbar],
       });
       this.el.dataset["sceneReady"] = "1";
     }
