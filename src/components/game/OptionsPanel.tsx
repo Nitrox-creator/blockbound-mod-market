@@ -12,6 +12,18 @@ export function OptionsPanel({ value, onChange }: { value: Settings; onChange: (
   );
   return (
     <div className="space-y-5">
+      <div className="space-y-2">
+        <Label htmlFor="game-mode">Mode de jeu</Label>
+        <select id="game-mode" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={value.gameMode}
+          onChange={(e) => {
+            const mode = e.target.value;
+            onChange({ ...value, gameMode: mode === "survival" || mode === "creative" ? mode : "classic" });
+          }}>
+          <option value="classic">Classique</option>
+          <option value="survival">Survie — récolter et fabriquer</option>
+          <option value="creative">Créatif — vol et blocs illimités</option>
+        </select>
+      </div>
       {row("Champ de vision", "fov", 50, 110, 1, (n) => `${n}°`)}
       {row("Sensibilité souris", "sensitivity", 0.2, 3, 0.1, (n) => n.toFixed(1))}
       {row("Distance d'affichage", "renderDistance", 0.5, 2, 0.1, (n) => `×${n.toFixed(1)}`)}

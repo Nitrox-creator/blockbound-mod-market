@@ -1,15 +1,24 @@
 import * as THREE from "three";
-import { World, buildChunk, makeAtlas, B, SX, SY, SZ, CH, isSolid } from "./world";
+import { World, buildChunk, makeAtlas, B, SY, CH, BLOCK_NAMES, isSolid } from "./world";
 import type { EnemyDef, ModConfig } from "./mods";
-import type { Settings } from "./storage";
+import type { GameMode, Settings } from "./storage";
 
 export type Hud = {
   health: number; maxHealth: number; stamina: number; staminaMax: number;
   level: number; xp: number; xpNext: number; slot: number; fps: number;
   timeLabel: string; dead: boolean; locked: boolean; message: string; quest: string; souls: number;
+  inventory: Record<number, number>; gameMode: GameMode; biome: string; worldSize: number; craftingOpen: boolean;
 };
 export type TouchKey = "KeyW" | "KeyA" | "KeyS" | "KeyD" | "Space" | "ShiftLeft";
-export const HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.WOOD, B.PLANKS, B.BRICK, B.GLASS, B.BONFIRE];
+export const HOTBAR = [B.GRASS, B.DIRT, B.STONE, B.COBBLE, B.WOOD, B.PLANKS, B.BRICK, B.GLASS, B.BONFIRE, B.CRAFTING_TABLE, B.LEAVES, B.SAND, B.SNOW];
+
+export const CRAFTING_RECIPES = [
+  { id: "planks", name: "Planches ×4", ingredients: [{ block: B.WOOD, count: 1 }], result: B.PLANKS, amount: 4, table: false },
+  { id: "crafting-table", name: "Table de craft", ingredients: [{ block: B.PLANKS, count: 4 }], result: B.CRAFTING_TABLE, amount: 1, table: false },
+  { id: "bricks", name: "Briques ×4", ingredients: [{ block: B.STONE, count: 4 }], result: B.BRICK, amount: 4, table: true },
+  { id: "glass", name: "Verre ×4", ingredients: [{ block: B.SAND, count: 4 }, { block: B.STONE, count: 1 }], result: B.GLASS, amount: 4, table: true },
+  { id: "bonfire", name: "Feu de camp", ingredients: [{ block: B.WOOD, count: 2 }, { block: B.STONE, count: 3 }], result: B.BONFIRE, amount: 1, table: true },
+] as const;
 
 type Mob = { def: EnemyDef; pos: THREE.Vector3; vy: number; hp: number; mesh: THREE.Group; cd: number; hit: number };
 
@@ -27,6 +36,9 @@ export class Game {
   bonusHp = 0; bonusDmg = 0; time: number; dead = false; spawn = new THREE.Vector3(); message = ""; msgT = 0;
   raf = 0; last = performance.now(); fpsAcc = 0; fpsN = 0; fps = 0; hudT = 0; audio: AudioContext | null = null; beatT = 0;
   attackCd = 0;
+  inventory: Record<number, number> = {};
+  craftingOpen = false;
+  private chunkX = -1; private chunkZ = -1;
   touchControls = false; touchActive = false;
 
   constructor(private el: HTMLElement, public cfg: ModConfig, public settings: Settings, private onHud: (h: Hud) => void) {
@@ -38,8 +50,7 @@ export class Game {
     this.camera.rotation.order = "YXZ";
     this.scene.fog = new THREE.Fog(cfg.fogColor, 1, cfg.fogDistance * settings.renderDistance);
     this.mat = new THREE.MeshLambertMaterial({ map: makeAtlas(), vertexColors: true, alphaTest: 0.1, transparent: false });
-    this.world = new World(Math.floor(Math.random() * 1e6));
-    for (let cx = 0; cx < SX / CH; cx++) for (let cz = 0; cz < SZ / CH; cz++) this.rebuild(cx, cz);
+    this.world = new World(Math.floor(Math.random() * 1e6), cfg.worldSize, cfg.biomes);
     this.scene.add(this.ambient, this.sun, this.sun.target);
     this.flash.visible = cfg.flashlight;
     this.camera.add(this.flash); this.flash.position.set(0.2, -0.2, 0); this.flash.target.position.set(0, 0, -1);
@@ -47,9 +58,10 @@ export class Game {
     const hg = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002));
     this.highlight = new THREE.LineSegments(hg, new THREE.LineBasicMaterial({ color: 0x000000 }));
     this.scene.add(this.highlight);
-    const cx = SX / 2, cz = SZ / 2;
+    const cx = this.world.size / 2, cz = this.world.size / 2;
     this.spawn.set(cx + 0.5, this.world.heightAt(cx, cz) + 0.01, cz + 0.5);
     this.pos.copy(this.spawn);
+    this.updateChunks(true);
     this.hp = cfg.maxHealth; this.stamina = cfg.staminaMax; this.time = cfg.startTime;
     this.bind(); this.loop();
   }
@@ -57,15 +69,36 @@ export class Game {
   get maxHp() { return this.cfg.maxHealth + this.bonusHp; }
   isNight() { const s = Math.sin(this.time * Math.PI * 2); return s < -0.05; }
 
-  rebuild(cx: number, cz: number) {
-    if (cx < 0 || cz < 0 || cx >= SX / CH || cz >= SZ / CH) return;
+  rebuild(cx: number, cz: number, force = false) {
+    if (cx < 0 || cz < 0 || cx >= this.world.size / CH || cz >= this.world.size / CH) return;
     const k = `${cx},${cz}`;
+    if (!force && !this.chunks.has(k)) return;
     const old = this.chunks.get(k);
     if (old) { old.geometry.dispose(); this.scene.remove(old); }
     const m = new THREE.Mesh(buildChunk(this.world, cx, cz), this.mat);
     this.chunks.set(k, m); this.scene.add(m);
   }
+  updateChunks(force = false) {
+    const cx = Math.floor(this.pos.x / CH), cz = Math.floor(this.pos.z / CH);
+    if (!force && cx === this.chunkX && cz === this.chunkZ) return;
+    this.chunkX = cx; this.chunkZ = cz;
+    const radius = Math.ceil(this.settings.renderDistance * 4) + 1;
+    const wanted = new Set<string>();
+    for (let x = Math.max(0, cx - radius); x <= Math.min(this.world.size / CH - 1, cx + radius); x++)
+      for (let z = Math.max(0, cz - radius); z <= Math.min(this.world.size / CH - 1, cz + radius); z++)
+        wanted.add(`${x},${z}`);
+    for (const [key, mesh] of this.chunks) {
+      if (wanted.has(key)) continue;
+      mesh.geometry.dispose(); this.scene.remove(mesh); this.chunks.delete(key);
+    }
+    for (const key of wanted) {
+      if (this.chunks.has(key)) continue;
+      const [x, z] = key.split(",").map(Number);
+      this.rebuild(x ?? 0, z ?? 0, true);
+    }
+  }
   setBlock(x: number, y: number, z: number, b: number) {
+    if (x < 0 || y < 0 || z < 0 || x >= this.world.size || y >= SY || z >= this.world.size) return;
     this.world.set(x, y, z, b);
     const cx = Math.floor(x / CH), cz = Math.floor(z / CH);
     this.rebuild(cx, cz);
@@ -81,7 +114,10 @@ export class Game {
       this.keys.add(e.code);
       const n = parseInt(e.key, 10);
       if (n >= 1 && n <= 9) this.slot = n - 1;
-      if (e.code === "KeyE") this.interact();
+      else if (e.key === "0") this.slot = 9;
+      if (e.code === "KeyE" && !e.repeat) this.interact();
+      if (e.code === "KeyC" && !e.repeat) this.toggleCrafting();
+      if (e.code === "Escape" && this.craftingOpen) this.craftingOpen = false;
     } else this.keys.delete(e.code);
   };
   onMouse = (e: MouseEvent) => {
@@ -134,11 +170,16 @@ export class Game {
     document.removeEventListener("mousemove", this.onMouse); window.removeEventListener("wheel", this.onWheel);
     window.removeEventListener("resize", this.onResize);
     if (document.pointerLockElement) document.exitPointerLock();
+    for (const mesh of this.chunks.values()) mesh.geometry.dispose();
+    this.chunks.clear(); this.mat.dispose();
+    this.highlight.geometry.dispose(); (this.highlight.material as THREE.Material).dispose();
     this.renderer.dispose(); this.renderer.domElement.remove(); this.audio?.close();
   }
   applySettings(s: Settings) {
+    if (s.gameMode === "creative" && this.settings.gameMode !== "creative") this.hp = this.maxHp;
     this.settings = s; this.camera.fov = s.fov; this.camera.updateProjectionMatrix();
     (this.scene.fog as THREE.Fog).far = this.cfg.fogDistance * s.renderDistance;
+    this.updateChunks(true);
   }
 
   // ---------- sound (synth)
@@ -153,6 +194,45 @@ export class Game {
 
   // ---------- actions
   dir() { return new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation); }
+  hasCraftingTableNearby() {
+    const px = Math.floor(this.pos.x), py = Math.floor(this.pos.y), pz = Math.floor(this.pos.z);
+    for (let x = -4; x <= 4; x++) for (let y = -3; y <= 3; y++) for (let z = -4; z <= 4; z++)
+      if (x * x + y * y + z * z <= 25 && this.world.get(px + x, py + y, pz + z) === B.CRAFTING_TABLE) return true;
+    return false;
+  }
+  toggleCrafting() {
+    if (this.craftingOpen) { this.craftingOpen = false; return; }
+    if (this.settings.gameMode === "classic" && !this.hasCraftingTableNearby()) {
+      this.say("Placez une table de craft et approchez-vous");
+      return;
+    }
+    this.craftingOpen = true;
+    if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
+  }
+  resumeFromCrafting() {
+    this.craftingOpen = false;
+    if (this.touchControls) this.touchActive = true;
+    else this.lock();
+  }
+  canCraft(recipeId: string) {
+    const recipe = CRAFTING_RECIPES.find((entry) => entry.id === recipeId);
+    if (!recipe) return false;
+    if (this.settings.gameMode !== "survival") return true;
+    if (recipe.table && !this.hasCraftingTableNearby()) return false;
+    return recipe.ingredients.every(({ block, count }) => (this.inventory[block] ?? 0) >= count);
+  }
+  craft(recipeId: string) {
+    const recipe = CRAFTING_RECIPES.find((entry) => entry.id === recipeId);
+    if (!recipe) return;
+    if (!this.canCraft(recipeId)) {
+      this.say(recipe.table && !this.hasCraftingTableNearby() ? "Une table de craft est nécessaire" : "Ressources insuffisantes");
+      return;
+    }
+    if (this.settings.gameMode === "survival")
+      for (const { block, count } of recipe.ingredients) this.inventory[block] = (this.inventory[block] ?? 0) - count;
+    this.inventory[recipe.result] = (this.inventory[recipe.result] ?? 0) + recipe.amount;
+    this.say(`${recipe.amount} × ${BLOCK_NAMES[recipe.result]} fabriqué(s)`);
+  }
   raycast(): { hit: [number, number, number]; prev: [number, number, number]; dist: number } | null {
     const o = this.camera.position, d = this.dir();
     let x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
@@ -197,18 +277,25 @@ export class Game {
     }
     if (r) {
       const [x, y, z] = r.hit; if (y <= 0) return;
+      if (this.settings.gameMode === "survival") this.inventory[this.world.get(x, y, z)] = (this.inventory[this.world.get(x, y, z)] ?? 0) + 1;
       this.attackCd = 0.15; this.setBlock(x, y, z, B.AIR); this.tone(120, 0.08, "triangle", 0.15);
     }
   }
   place() {
     const r = this.raycast(); if (!r) return;
     const [x, y, z] = r.prev; const b = HOTBAR[this.slot] ?? B.DIRT;
-    if (b === B.BONFIRE && !this.cfg.bonfires) { this.say("Les feux de camp nécessitent le mod Âmes Cendrées"); return; }
+    if (b === B.BONFIRE && !this.cfg.bonfires && this.settings.gameMode === "classic") { this.say("Les feux de camp nécessitent le mod Âmes Cendrées"); return; }
+    if (this.settings.gameMode === "survival" && (this.inventory[b] ?? 0) < 1) { this.say(`Aucun bloc : ${BLOCK_NAMES[b]}`); return; }
     if (x + 1 > this.pos.x - HALF_W && x < this.pos.x + HALF_W && z + 1 > this.pos.z - HALF_W && z < this.pos.z + HALF_W && y + 1 > this.pos.y && y < this.pos.y + HEIGHT) return;
+    if (this.settings.gameMode === "survival") this.inventory[b] = (this.inventory[b] ?? 0) - 1;
     this.setBlock(x, y, z, b); this.tone(180, 0.06, "triangle", 0.12);
   }
   interact() {
-    if (!this.cfg.bonfires) return;
+    if (this.hasCraftingTableNearby()) { this.toggleCrafting(); return; }
+    this.restAtBonfire();
+  }
+  restAtBonfire() {
+    if (!this.cfg.bonfires && this.settings.gameMode !== "survival") return;
     const p = this.pos;
     for (let dx = -2; dx <= 2; dx++) for (let dy = -1; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++)
       if (this.world.get(Math.floor(p.x) + dx, Math.floor(p.y) + dy, Math.floor(p.z) + dz) === B.BONFIRE) {
@@ -229,7 +316,7 @@ export class Game {
   }
   xpNext() { return 100 * this.level; }
   damage(n: number) {
-    if (this.dead) return;
+    if (this.dead || this.settings.gameMode === "creative") return;
     this.hp -= n; this.tone(80, 0.2, "square", 0.3);
     if (this.hp <= 0) { this.hp = 0; this.dead = true; this.touchActive = false; this.keys.clear(); if (document.pointerLockElement) document.exitPointerLock(); this.tone(50, 1.2, "sawtooth", 0.3); }
   }
@@ -256,13 +343,18 @@ export class Game {
     for (const ax of [-0.42, 0.42]) { const a = new THREE.Mesh(new THREE.BoxGeometry(0.2 * s, 0.7 * s, 0.2 * s), dark); a.position.set(ax * s, 1.15 * s, -0.1 * s); g.add(a); }
     g.add(body, head);
     const ang = Math.random() * Math.PI * 2, d = 18 + Math.random() * 20;
-    const x = Math.max(1, Math.min(SX - 2, Math.floor(this.pos.x + Math.cos(ang) * d)));
-    const z = Math.max(1, Math.min(SZ - 2, Math.floor(this.pos.z + Math.sin(ang) * d)));
+    const x = Math.max(1, Math.min(this.world.size - 2, Math.floor(this.pos.x + Math.cos(ang) * d)));
+    const z = Math.max(1, Math.min(this.world.size - 2, Math.floor(this.pos.z + Math.sin(ang) * d)));
     const p = new THREE.Vector3(x + 0.5, this.world.heightAt(x, z), z + 0.5);
     g.position.copy(p); this.scene.add(g);
     return { def, pos: p, vy: 0, hp: def.health, mesh: g, cd: 0, hit: 0 };
   }
   updateMobs(dt: number) {
+    if (this.settings.gameMode === "creative" || this.craftingOpen) {
+      for (const m of this.mobs) this.scene.remove(m.mesh);
+      this.mobs = [];
+      return;
+    }
     const night = this.isNight();
     for (const def of this.cfg.enemies) {
       const want = def.nightOnly && !night ? 0 : def.count;
@@ -316,6 +408,7 @@ export class Game {
     return false;
   }
   move(dt: number) {
+    if (this.craftingOpen) { this.vel.set(0, 0, 0); return; }
     const f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const r = new THREE.Vector3(-f.z, 0, f.x);
     const w = new THREE.Vector3();
@@ -325,24 +418,28 @@ export class Game {
     if (this.keys.has("KeyA") || this.keys.has("KeyQ")) w.sub(r);
     let speed = this.cfg.walkSpeed;
     const sprint = this.keys.has("ShiftLeft") && w.lengthSq() > 0;
-    if (sprint) {
+    const creative = this.settings.gameMode === "creative";
+    if (sprint && !creative) {
       if (!this.cfg.stamina) speed *= SPRINT;
       else if (this.stamina > 1) { speed *= SPRINT; this.stamina -= this.cfg.sprintStaminaCost * dt; this.staminaCd = 0.6; }
     }
     if (w.lengthSq() > 0) w.normalize().multiplyScalar(speed);
     this.vel.x = w.x; this.vel.z = w.z;
-    if (this.keys.has("Space") && this.onGround) { this.vel.y = this.cfg.jumpPower; this.onGround = false; }
-    this.vel.y -= this.cfg.gravity * dt; this.vel.y = Math.max(this.vel.y, -50);
+    if (creative) this.vel.y = ((this.keys.has("Space") ? 1 : 0) - (this.keys.has("ShiftLeft") ? 1 : 0)) * speed;
+    else {
+      if (this.keys.has("Space") && this.onGround) { this.vel.y = this.cfg.jumpPower; this.onGround = false; }
+      this.vel.y -= this.cfg.gravity * dt; this.vel.y = Math.max(this.vel.y, -50);
+    }
     const fallV = this.vel.y;
     for (const ax of ["x", "y", "z"] as const) {
       const old = this.pos[ax]; this.pos[ax] += this.vel[ax] * dt;
       if (this.collides(this.pos)) {
         this.pos[ax] = old;
-        if (ax === "y") { if (this.vel.y < 0) { this.onGround = true; if (fallV < -16) this.damage(Math.floor((-fallV - 14) / 2)); } this.vel.y = 0; }
-      } else if (ax === "y") this.onGround = false;
+        if (ax === "y") { if (this.vel.y < 0) { this.onGround = true; if (!creative && fallV < -16) this.damage(Math.floor((-fallV - 14) / 2)); } this.vel.y = 0; }
+      } else if (ax === "y" && !creative) this.onGround = false;
     }
-    this.pos.x = Math.max(0.4, Math.min(SX - 0.4, this.pos.x)); this.pos.z = Math.max(0.4, Math.min(SZ - 0.4, this.pos.z));
-    if (this.pos.y < -20) { this.damage(999); }
+    this.pos.x = Math.max(0.4, Math.min(this.world.size - 0.4, this.pos.x)); this.pos.z = Math.max(0.4, Math.min(this.world.size - 0.4, this.pos.z));
+    if (this.pos.y < -20 && !creative) { this.damage(999); }
     if (this.pos.y > SY + 20) this.pos.y = SY + 20;
   }
 
@@ -360,6 +457,7 @@ export class Game {
     }
     this.camera.position.set(this.pos.x, this.pos.y + EYE, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
+    this.updateChunks();
     // day / night
     const s = Math.sin(this.time * Math.PI * 2); const day = THREE.MathUtils.clamp(s * 2 + 0.5, 0, 1);
     const sky = new THREE.Color(this.cfg.nightSkyColor).lerp(new THREE.Color(this.cfg.skyColor), day);
@@ -383,6 +481,8 @@ export class Game {
         timeLabel: `${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}`, dead: this.dead,
         locked: this.touchActive || document.pointerLockElement === this.renderer.domElement, message: this.message,
         quest: this.cfg.rpg ? `Quête : vaincre ${this.questGoal} ennemis (${this.kills}/${this.questGoal})` : "", souls: this.souls,
+        inventory: { ...this.inventory }, gameMode: this.settings.gameMode, biome: this.world.biomeAt(Math.floor(this.pos.x), Math.floor(this.pos.z)),
+        worldSize: this.world.size, craftingOpen: this.craftingOpen,
       });
       this.el.dataset["sceneReady"] = "1";
     }

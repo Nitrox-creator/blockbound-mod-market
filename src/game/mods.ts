@@ -16,6 +16,8 @@ export const enemySchema = z.object({
 });
 
 export const modConfigSchema = z.object({
+  worldSize: z.union([z.literal(128), z.literal(192), z.literal(256)]).default(128),
+  biomes: z.boolean().default(true),
   gravity: z.number().min(2).max(60),
   walkSpeed: z.number().min(1).max(30),
   jumpPower: z.number().min(2).max(30),
@@ -46,6 +48,7 @@ export type ModConfig = z.infer<typeof modConfigSchema>;
 export type Mod = { id: string; name: string; author: string; description: string; config: ModConfig; builtin?: boolean };
 
 export const VANILLA: ModConfig = {
+  worldSize: 128, biomes: true,
   gravity: 26, walkSpeed: 5, jumpPower: 8.4, maxHealth: 20, regen: 0.5,
   stamina: false, staminaMax: 100, attackStaminaCost: 0, sprintStaminaCost: 0, attackDamage: 5,
   rpg: false, bonfires: false, flashlight: false,

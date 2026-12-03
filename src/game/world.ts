@@ -1,13 +1,13 @@
 // Voxel world data and chunk meshing. Plain TS + three geometry, no React.
 import * as THREE from "three";
 
-export const B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, SAND: 6, PLANKS: 7, BRICK: 8, GLASS: 9, BONFIRE: 10, COBBLE: 11 } as const;
+export const B = { AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, WOOD: 4, LEAVES: 5, SAND: 6, PLANKS: 7, BRICK: 8, GLASS: 9, BONFIRE: 10, COBBLE: 11, CRAFTING_TABLE: 12, SNOW: 13 } as const;
 export const BLOCK_NAMES: Record<number, string> = {
-  1: "Herbe", 2: "Terre", 3: "Pierre", 4: "Bois", 5: "Feuilles", 6: "Sable", 7: "Planches", 8: "Briques", 9: "Verre", 10: "Feu de camp", 11: "Pavé",
+  1: "Herbe", 2: "Terre", 3: "Pierre", 4: "Bois", 5: "Feuilles", 6: "Sable", 7: "Planches", 8: "Briques", 9: "Verre", 10: "Feu de camp", 11: "Pavé", 12: "Table de craft", 13: "Neige",
 };
 // tile indices in the atlas: [top, side, bottom]
 export const FACES: Record<number, [number, number, number]> = {
-  1: [0, 1, 2], 2: [2, 2, 2], 3: [3, 3, 3], 4: [5, 4, 5], 5: [6, 6, 6], 6: [7, 7, 7], 7: [8, 8, 8], 8: [9, 9, 9], 9: [10, 10, 10], 10: [11, 12, 12], 11: [13, 13, 13],
+  1: [0, 1, 2], 2: [2, 2, 2], 3: [3, 3, 3], 4: [5, 4, 5], 5: [6, 6, 6], 6: [7, 7, 7], 7: [8, 8, 8], 8: [9, 9, 9], 9: [10, 10, 10], 10: [11, 12, 12], 11: [13, 13, 13], 12: [14, 8, 2], 13: [15, 15, 15],
 };
 export const isTransparent = (b: number) => b === B.AIR || b === B.LEAVES || b === B.GLASS;
 export const isSolid = (b: number) => b !== B.AIR;
@@ -32,33 +32,47 @@ function fbm(x: number, y: number, seed: number) {
 }
 
 export class World {
-  data = new Uint8Array(SX * SY * SZ);
-  constructor(public seed: number) { this.generate(); }
-  idx(x: number, y: number, z: number) { return x + SX * (z + SZ * y); }
+  data: Uint8Array;
+  constructor(public seed: number, public size = SX, public biomes = true) {
+    this.data = new Uint8Array(size * SY * size);
+    this.generate();
+  }
+  idx(x: number, y: number, z: number) { return x + this.size * (z + this.size * y); }
   get(x: number, y: number, z: number) {
-    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return y < 0 ? B.STONE : B.AIR;
+    if (x < 0 || y < 0 || z < 0 || x >= this.size || y >= SY || z >= this.size) return y < 0 ? B.STONE : B.AIR;
     return this.data[this.idx(x, y, z)] ?? 0;
   }
   set(x: number, y: number, z: number, b: number) {
-    if (x < 0 || y < 0 || z < 0 || x >= SX || y >= SY || z >= SZ) return;
+    if (x < 0 || y < 0 || z < 0 || x >= this.size || y >= SY || z >= this.size) return;
     this.data[this.idx(x, y, z)] = b;
   }
   heightAt(x: number, z: number) {
     for (let y = SY - 1; y >= 0; y--) if (isSolid(this.get(x, y, z))) return y + 1;
     return 0;
   }
+  biomeAt(x: number, z: number) {
+    if (!this.biomes) return "Plaines";
+    const climate = fbm(x / 70, z / 70, this.seed + 901);
+    if (climate > 0.68) return "Désert";
+    if (climate < 0.28) return "Montagnes";
+    if (climate < 0.43) return "Forêt";
+    return "Plaines";
+  }
   generate() {
     const s = this.seed;
-    for (let x = 0; x < SX; x++) for (let z = 0; z < SZ; z++) {
+    for (let x = 0; x < this.size; x++) for (let z = 0; z < this.size; z++) {
+      const biome = this.biomeAt(x, z);
       const m = fbm(x / 60, z / 60, s + 50);
-      const h = Math.floor(14 + fbm(x / 28, z / 28, s) * 14 + m * m * 22);
+      const elevation = biome === "Montagnes" ? 9 : biome === "Désert" ? -3 : 0;
+      const h = Math.min(SY - 8, Math.floor(14 + fbm(x / 28, z / 28, s) * 14 + m * m * 22 + elevation));
       for (let y = 0; y < h; y++) {
         let b: number = B.STONE;
-        if (y === h - 1) b = h < 21 ? B.SAND : B.GRASS;
-        else if (y > h - 4) b = h < 21 ? B.SAND : B.DIRT;
+        if (y === h - 1) b = biome === "Désert" || (!this.biomes && h < 21) ? B.SAND : biome === "Montagnes" ? B.SNOW : B.GRASS;
+        else if (y > h - 4) b = biome === "Désert" || (!this.biomes && h < 21) ? B.SAND : B.DIRT;
         this.set(x, y, z, b);
       }
-      if (h >= 21 && x > 3 && z > 3 && x < SX - 4 && z < SZ - 4 && hash(x, z, s + 7) < 0.012) this.tree(x, h, z);
+      const treeChance = biome === "Forêt" ? 0.05 : biome === "Plaines" ? 0.012 : 0;
+      if (h >= 21 && treeChance > 0 && x > 3 && z > 3 && x < this.size - 4 && z < this.size - 4 && hash(x, z, s + 7) < treeChance) this.tree(x, h, z);
     }
   }
   tree(x: number, y: number, z: number) {
@@ -87,6 +101,7 @@ export function buildChunk(w: World, cx: number, cz: number): THREE.BufferGeomet
   const pos: number[] = [], uv: number[] = [], col: number[] = [], nor: number[] = [], ind: number[] = [];
   for (let y = 0; y < SY; y++) for (let lz = 0; lz < CH; lz++) for (let lx = 0; lx < CH; lx++) {
     const x = cx * CH + lx, z = cz * CH + lz;
+    if (x >= w.size || z >= w.size) continue;
     const b = w.get(x, y, z);
     if (b === B.AIR) continue;
     const f = FACES[b];
@@ -145,6 +160,8 @@ export function makeAtlas(): THREE.CanvasTexture {
   paint(11, (x, y) => { const r = Math.hypot(x - 7.5, y - 7.5); return r < 3 ? [255, 230, 120] : r < 6 ? n([255, 120, 30], 0.3) : n([70, 50, 40], 0.3); });
   paint(12, (_x, y) => (y < 5 ? n([255, 140, 40], 0.4) : n([80, 60, 45], 0.3)));
   paint(13, () => n([110, 110, 110], 0.6));
+  paint(14, (x, y) => (y < 4 ? n([153, 103, 53], 0.18) : x % 4 === 0 ? n([91, 56, 31], 0.2) : n([132, 84, 43], 0.18)));
+  paint(15, () => n([235, 242, 248], 0.12));
   const tex = new THREE.CanvasTexture(cv);
   tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace;
   tex.generateMipmaps = false;

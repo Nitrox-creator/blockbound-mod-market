@@ -70,9 +70,11 @@ function Menu() {
         <section className="mt-12 block-card p-5 text-sm">
           <h2 className="font-pixel text-base mb-3">Commandes</h2>
           <div className="grid gap-1 sm:grid-cols-2">
-            <p>ZQSD / WASD — se déplacer</p><p>Espace — sauter · Maj — sprinter</p>
+            <p>ZQSD / WASD — se déplacer</p><p>Espace — sauter · Maj — sprinter (descendre en créatif)</p>
             <p>Clic gauche — miner / attaquer</p><p>Clic droit — poser un bloc</p>
-            <p>1-9 ou molette — choisir un bloc</p><p>E — se reposer au feu de camp</p>
+            <p>1-9, 0 ou molette — choisir un bloc</p><p>E — table de craft ou feu de camp</p>
+            <p>C — ouvrir l'atelier · créatif : Espace pour voler</p>
+            <p>Survie : récoltez et dépensez vos blocs pour construire</p>
             <p>Échap — pause</p>
             <p className="sm:col-span-2">Tactile — pavé directionnel, glisser pour regarder, boutons d'action</p>
           </div>

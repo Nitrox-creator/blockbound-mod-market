@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +29,16 @@ function Store() {
   const qc = useQueryClient();
   const [name, setName] = useState(""); const [author, setAuthor] = useState(""); const [desc, setDesc] = useState("");
   const [json, setJson] = useState(JSON.stringify(BUILTIN_MODS[0]!.config, null, 2));
+  const parsedConfig = useMemo(() => {
+    try { return parseModConfig(JSON.parse(json)); } catch { return null; }
+  }, [json]);
+  const updateConfig = (key: "worldSize" | "biomes", value: number | boolean) => {
+    try {
+      const raw: unknown = JSON.parse(json);
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      setJson(JSON.stringify({ ...raw, [key]: value }, null, 2));
+    } catch { /* Invalid JSON is shown in the editor until the user fixes it. */ }
+  };
   const install = (m: Mod) => {
     const list = loadInstalled().filter((x) => x.id !== m.id); saveInstalled([...list, m]);
     void supabase.rpc("increment_mod_downloads", { mod_id: m.id });
@@ -61,8 +71,22 @@ function Store() {
         </section>
         <section className="block-card p-5 space-y-4">
           <h2 className="font-pixel text-xl">Publier un mod</h2>
-          <p className="text-sm text-muted-foreground">Partez d'un mod de base, modifiez les valeurs (gravité, ennemis, couleurs du ciel…) puis publiez.</p>
+          <p className="text-sm text-muted-foreground">Partez d'un mod de base et personnalisez le gameplay, les ennemis, l'environnement, les biomes et la taille du monde (128, 192 ou 256 blocs). Les mods restent des données JSON validées.</p>
           <div className="flex flex-wrap gap-2">{BUILTIN_MODS.map((m) => <Button key={m.id} size="sm" variant="secondary" onClick={() => setJson(JSON.stringify(m.config, null, 2))}>Base : {m.name}</Button>)}</div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor="world-size">Taille du monde</Label>
+              <select id="world-size" className="w-full rounded-md border bg-background px-3 py-2 text-sm" disabled={!parsedConfig}
+                value={parsedConfig?.worldSize ?? 128} onChange={(e) => updateConfig("worldSize", Number(e.target.value))}>
+                <option value="128">128 × 128</option><option value="192">192 × 192</option><option value="256">256 × 256</option>
+              </select>
+            </div>
+            <div className="flex items-center gap-2 pt-7">
+              <input id="biomes" type="checkbox" className="size-4 accent-primary" disabled={!parsedConfig} checked={parsedConfig?.biomes ?? true}
+                onChange={(e) => updateConfig("biomes", e.target.checked)} />
+              <Label htmlFor="biomes">Générer des biomes (forêts, déserts, montagnes)</Label>
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div><Label htmlFor="n">Nom du mod</Label><Input id="n" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></div>
             <div><Label htmlFor="a">Auteur</Label><Input id="a" value={author} maxLength={40} onChange={(e) => setAuthor(e.target.value)} /></div>
